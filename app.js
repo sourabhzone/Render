@@ -48,6 +48,12 @@ const activeAt = t => project.clips.filter(c => t >= c.start && t < c.start + c.
 const visualAt = t => activeAt(t).filter(c => trackKind(c.track) === 'video' && !project.muted[c.track])
   .sort((a, b) => TRACKS.findIndex(x => x.id === b.track) - TRACKS.findIndex(x => x.id === a.track));
 
+// `selected` is the main clip. `picked` only counts while it still contains it, so any
+// code that sets `selected` to another clip also drops the multi-selection.
+let picked = new Set();
+const selection = () => picked.has(selected) ? [...picked].filter(clipById) : clipById(selected) ? [selected] : [];
+function select(ids, main = ids.at(-1)) { picked = new Set(ids); selected = main ?? null; }
+
 /* ---------- history and persistence ---------- */
 let undoStack = [], redoStack = [], lastState = JSON.stringify(project);
 function commit() {
@@ -195,7 +201,8 @@ function addGenerated(type) {
   commit(); refresh();
 }
 function split() {
-  const targets = activeAt(time).filter(c => !selected || c.id === selected);
+  const ids = selection();
+  const targets = activeAt(time).filter(c => !ids.length || ids.includes(c.id));
   const list = targets.length ? targets : activeAt(time);
   for (const c of list) {
     const a = time - c.start;
@@ -208,11 +215,14 @@ function split() {
   commit(); refresh();
 }
 function remove(ripple) {
-  const c = clipById(selected);
-  if (!c) return;
-  project.clips = project.clips.filter(x => x !== c);
-  if (ripple) for (const x of project.clips) if (x.track === c.track && x.start >= c.start) x.start -= c.dur;
-  selected = null; commit(); refresh();
+  const ids = selection();
+  if (!ids.length) return;
+  // latest first, so each ripple shift leaves the earlier clips where they were
+  for (const c of ids.map(clipById).sort((a, b) => b.start - a.start)) {
+    project.clips = project.clips.filter(x => x !== c);
+    if (ripple) for (const x of project.clips) if (x.track === c.track && x.start >= c.start) x.start -= c.dur;
+  }
+  select([]); commit(); refresh();
 }
 
 /* ---------- color grading (WebGL) ---------- */
@@ -418,7 +428,7 @@ function renderTimeline() {
   drawRuler(); updatePlayhead();
 }
 function clipNode(c) {
-  const n = el('div', { className: `clip ${c.type}${c.id === selected ? ' sel' : ''}`, textContent: c.type === 'title' ? c.text : c.name, title: c.name },
+  const n = el('div', { className: `clip ${c.type}${selection().includes(c.id) ? ' sel' : ''}`, textContent: c.type === 'title' ? c.text : c.name, title: c.name },
     el('i', { className: 'l' }), el('i', { className: 'r' }));
   n.dataset.id = c.id;
   n.style.left = c.start * pps + 'px';
@@ -465,9 +475,15 @@ $('ruler').onpointerdown = scrub;
 $('tracks').onpointerdown = e => {
   if (e.button || rendering) return;
   const node = e.target.closest('.clip');
-  if (!node) { selected = null; renderTimeline(); renderInspector(); return scrub(e); }
+  if (!node) return boxSelect(e);
   const c = clipById(node.dataset.id);
-  selected = c.id;
+  if (e.ctrlKey || e.metaKey || e.shiftKey) {
+    const ids = selection();
+    select(ids.includes(c.id) ? ids.filter(id => id !== c.id) : [...ids, c.id]);
+    renderTimeline(); return renderInspector();
+  }
+  if (selection().length > 1 && selection().includes(c.id)) return dragGroup(e, c);
+  select([c.id]);
   if (page === 'color' && (time < c.start || time >= c.start + c.dur)) seek(c.start + c.dur / 2);
   const edge = e.target.tagName === 'I' ? e.target.className : null;
   const orig = { ...c }, x0 = e.clientX;
@@ -501,6 +517,58 @@ $('tracks').onpointerdown = e => {
     renderTimeline(); dirty = true;
   }, () => { commit(); renderInspector(); });
 };
+function boxSelect(e) {
+  const content = $('content'), origin = content.getBoundingClientRect();
+  const x0 = e.clientX - origin.left, y0 = e.clientY - origin.top;
+  const keep = e.ctrlKey || e.metaKey || e.shiftKey ? selection() : [];
+  let box;
+  drag(ev => {
+    if (!box && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 4) return;
+    if (!box) content.append(box = el('div', { id: 'marquee' }));
+    const r = content.getBoundingClientRect(); // re-read: the timeline may have scrolled
+    const x = clamp(ev.clientX - r.left, 0, r.width), y = clamp(ev.clientY - r.top, 0, r.height);
+    const area = { left: Math.min(x0, x), right: Math.max(x0, x), top: Math.min(y0, y), bottom: Math.max(y0, y) };
+    Object.assign(box.style, { left: area.left + 'px', top: area.top + 'px', width: area.right - area.left + 'px', height: area.bottom - area.top + 'px' });
+    const hit = [...$('tracks').querySelectorAll('.clip')].filter(n => {
+      const b = n.getBoundingClientRect();
+      return b.left - r.left < area.right && b.right - r.left > area.left && b.top - r.top < area.bottom && b.bottom - r.top > area.top;
+    }).map(n => n.dataset.id);
+    select([...new Set([...keep, ...hit])]);
+    renderTimeline();
+  }, () => {
+    if (box) box.remove();
+    else { // a plain click: clear the selection and move the playhead
+      select(keep); setPlaying(false); seek(timeAtX(e.clientX)); renderTimeline();
+    }
+    renderInspector();
+  });
+}
+// Moves every selected clip by the same amount, staying on its own track.
+function dragGroup(e, anchor) {
+  const group = selection().map(clipById), starts = group.map(c => c.start);
+  const others = project.clips.filter(c => !group.includes(c));
+  const anchorStart = anchor.start;
+  let moved = false;
+  drag(ev => {
+    if (Math.abs(ev.clientX - e.clientX) > 3) moved = true;
+    if (!moved) return;
+    let d = (ev.clientX - e.clientX) / pps;
+    if ($('snap').checked) {
+      const points = [0, time, ...others.flatMap(c => [c.start, c.start + c.dur])];
+      const gaps = [anchorStart + d, anchorStart + anchor.dur + d].flatMap(edge => points.map(p => p - edge));
+      const best = gaps.reduce((b, g) => Math.abs(g) < Math.abs(b) ? g : b, Infinity);
+      if (Math.abs(best) * pps < 8) d += best;
+    }
+    d = Math.max(d, -Math.min(...starts));
+    const blocked = group.some((c, i) => others.some(o => o.track === c.track && starts[i] + d < o.start + o.dur - 1e-6 && starts[i] + d + c.dur > o.start + 1e-6));
+    if (blocked) return;
+    group.forEach((c, i) => { c.start = starts[i] + d; });
+    renderTimeline(); dirty = true;
+  }, () => {
+    if (!moved) { select([anchor.id]); renderTimeline(); }
+    commit(); renderInspector();
+  });
+}
 $('tracks').ondragover = e => e.preventDefault();
 $('tracks').ondrop = e => {
   e.preventDefault(); e.stopPropagation();
@@ -534,6 +602,8 @@ function renderInspector() {
   const body = $('inspectorBody');
   const c = clipById(selected);
   renderColor();
+  const many = selection().length;
+  if (many > 1) return body.replaceChildren(el('p', { textContent: `${many} clips selected` }), el('p', { className: 'dim', textContent: 'Drag one to move them all, or press Delete. Click a single clip to edit its settings.' }));
   if (!c) return body.replaceChildren(el('p', { className: 'dim', textContent: 'Select a clip on the timeline to edit it.' }));
   const nodes = [el('p', { textContent: c.name }), el('p', { className: 'dim', textContent: `${c.track} · ${tc(c.start)} · ${c.dur.toFixed(2)} s` })];
   const s = (label, key, min, max, step, reset) => slider(label, c[key], min, max, step, v => { c[key] = v; }, reset);
@@ -845,14 +915,14 @@ $('btnNew').onclick = async () => {
 };
 $('btnHelp').onclick = () => {
   const table = el('table', {}, ...[['Space', 'Play / pause'], ['J K L', 'Reverse, stop, forward'], ['← →', 'Step one frame'], ['Home End', 'Start / end'],
-    ['S', 'Split at playhead'], ['Delete', 'Delete clip'], ['Shift+Delete', 'Ripple delete'], ['Ctrl+Z', 'Undo'], ['Ctrl+Shift+Z', 'Redo']]
+    ['Drag empty space', 'Box select'], ['Ctrl/Shift+click', 'Add or remove a clip'], ['Ctrl+A', 'Select all'], ['S', 'Split at playhead'], ['Delete', 'Delete clip'], ['Shift+Delete', 'Ripple delete'], ['Ctrl+Z', 'Undo'], ['Ctrl+Shift+Z', 'Redo']]
     .map(([k, v]) => el('tr', {}, el('td', {}, el('kbd', { textContent: k })), el('td', { textContent: v }))));
   ask(table, true);
 };
 addEventListener('keydown', e => {
   if (e.target.matches('textarea,select,input:not([type=range]):not([type=checkbox])') || $('dlg').open || rendering) return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
-  const act = mod ? { z: () => e.shiftKey ? restore(redoStack, undoStack) : restore(undoStack, redoStack), y: () => restore(redoStack, undoStack), b: split }[k] : {
+  const act = mod ? { z: () => e.shiftKey ? restore(redoStack, undoStack) : restore(undoStack, redoStack), y: () => restore(redoStack, undoStack), b: split, a: () => { select(project.clips.map(c => c.id)); renderTimeline(); renderInspector(); } }[k] : {
     ' ': () => setPlaying(!playing),
     k: () => setPlaying(false),
     l: () => setPlaying(true, playing && rate > 0 ? Math.min(4, rate * 2) : 1),
