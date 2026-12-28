@@ -1,4 +1,4 @@
-# Cutroom
+# Render
 A video editor that runs in the browser. Media never leaves the device.
 
 ## Run locally

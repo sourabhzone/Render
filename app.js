@@ -1,4 +1,4 @@
-// Cutroom: a browser video editor. Everything runs locally; nothing is uploaded.
+// Render: a browser video editor. Everything runs locally; nothing is uploaded.
 import * as MB from './vendor/mediabunny.min.mjs';
 
 const $ = id => document.getElementById(id);
@@ -885,7 +885,7 @@ async function loadSample() {
   const b = await scene('Noon.jpg', '#2176c7', '#bde0fe', '#ffffff');
   let at = totalDur();
   for (const m of [a, b]) { addClip(m, 'V1', at); const c = clipById(selected); c.fadeIn = c.fadeOut = 0.5; at += 5; }
-  const t = makeClip('title', 'V2', freeStart('V2', at - 10 + 0.5, 4), 4, { name: 'Title', text: 'Made in Cutroom', size: 110, color: '#ffffff', font: 'sans-serif', fadeIn: 0.8, fadeOut: 0.8, y: -200 });
+  const t = makeClip('title', 'V2', freeStart('V2', at - 10 + 0.5, 4), 4, { name: 'Title', text: 'Made in Render', size: 110, color: '#ffffff', font: 'sans-serif', fadeIn: 0.8, fadeOut: 0.8, y: -200 });
   project.clips.push(t);
   selected = null; time = 1.5; commit(); refresh();
 }
