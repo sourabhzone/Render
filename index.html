@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cutroom</title>
+<meta name="claude:search" content="Cutroom is a video editor that runs in the browser, with a media pool, a multi-track timeline, color grading wheels and scopes, titles, and video export. Import clips, cut and arrange them, grade them and render a file. A dark, DaVinci Resolve style non-linear editor.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <strong class="logo">▶ Cutroom</strong>
+  <input id="projName" value="Untitled project" aria-label="Project name">
+  <span id="status" role="status"></span>
+  <span class="spacer"></span>
+  <button id="btnSample">Load sample</button>
+  <button id="btnNew">New project</button>
+  <button id="btnHelp">Shortcuts</button>
+</header>
+
+<main id="workspace">
+  <aside id="leftPanel">
+    <section class="page-edit">
+      <h2>Media pool</h2>
+      <label class="btn primary">Import media<input id="fileInput" type="file" multiple accept="video/*,audio/*,image/*" hidden></label>
+      <button id="btnTitle">+ Title</button>
+      <button id="btnSolid">+ Solid</button>
+      <div id="pool"></div>
+    </section>
+    <section class="page-color">
+      <h2>Scopes</h2>
+      <p class="label">Waveform</p><canvas id="waveform" width="256" height="140"></canvas>
+      <p class="label">RGB histogram</p><canvas id="histogram" width="256" height="100"></canvas>
+      <p class="label">Looks</p><div id="looks"></div>
+    </section>
+    <section class="page-deliver">
+      <h2>Render settings</h2>
+      <label>File name<input id="outName" value="my-video"></label>
+      <label>Format<select id="outFormat"><option value="mp4">MP4</option><option value="webm">WebM</option></select></label>
+      <label>Resolution<select id="outRes"><option value="720">1280 × 720</option><option value="1080" selected>1920 × 1080</option><option value="2160">3840 × 2160</option></select></label>
+      <label>Frame rate<select id="outFps"><option>24</option><option>25</option><option selected>30</option><option>60</option></select></label>
+      <label>Quality<select id="outQuality"><option value="medium">Medium</option><option value="high" selected>High</option><option value="veryhigh">Very high</option></select></label>
+      <button id="btnRender" class="primary">Render video</button>
+      <button id="btnCancel" hidden>Cancel</button>
+      <progress id="progress" max="1" value="0" hidden></progress>
+      <p id="renderMsg"></p>
+    </section>
+  </aside>
+
+  <section id="viewer">
+    <div id="stage"><canvas id="preview" width="1280" height="720"></canvas></div>
+    <div id="transport">
+      <span id="tc" class="mono">00:00:00:00</span>
+      <button id="btnStart" title="Go to start (Home)">⏮</button>
+      <button id="btnBack" title="Previous frame (←)">◀</button>
+      <button id="btnPlay" title="Play / pause (Space)" class="primary">Play</button>
+      <button id="btnFwd" title="Next frame (→)">▶</button>
+      <button id="btnEnd" title="Go to end (End)">⏭</button>
+      <span id="tcTotal" class="mono dim">00:00:00:00</span>
+    </div>
+  </section>
+
+  <aside id="inspector">
+    <h2>Inspector</h2>
+    <div id="inspectorBody"></div>
+  </aside>
+</main>
+
+<div id="colorBar" class="page-color">
+  <div id="wheels"></div>
+  <div id="gradeSliders"></div>
+  <button id="btnResetGrade">Reset grade</button>
+</div>
+
+<div id="timelineArea">
+  <div id="toolbar">
+    <button id="btnUndo" title="Ctrl+Z">Undo</button>
+    <button id="btnRedo" title="Ctrl+Shift+Z">Redo</button>
+    <button id="btnSplit" title="S">Split</button>
+    <button id="btnDelete" title="Delete">Delete</button>
+    <button id="btnRipple" title="Shift+Delete">Ripple delete</button>
+    <label class="inline"><input id="snap" type="checkbox" checked> Snapping</label>
+    <span class="spacer"></span>
+    <label class="inline">Zoom <input id="zoom" type="range" min="8" max="300" value="60"></label>
+    <button id="btnFit">Fit</button>
+  </div>
+  <div id="timeline">
+    <div id="trackHeads"></div>
+    <div id="scroller">
+      <div id="content">
+        <canvas id="ruler" height="24"></canvas>
+        <div id="tracks"></div>
+        <div id="playhead"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<nav id="pages">
+  <button data-page="edit" class="on">Edit</button>
+  <button data-page="color">Color</button>
+  <button data-page="deliver">Deliver</button>
+</nav>
+
+<dialog id="dlg">
+  <div id="dlgBody"></div>
+  <div class="dlgButtons"><button type="button" id="dlgCancel">Cancel</button> <button type="button" id="dlgOk" class="primary">OK</button></div>
+</dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
